@@ -1,140 +1,141 @@
 # ARGUS — AI Agent
 
-**An intelligent, conversational AI assistant powered by Large Language Models.**
+**An LLM-powered conversational AI system with contextual dialogue, secure authentication, and document intelligence.**
 
-Argus is an AI agent application designed to provide contextual conversations, document understanding and intelligent question answering. The project aims to build a complete AI assistant with a dedicated backend, database and interactive frontend.
+## Overview
 
-## Project Overview
+Argus is an AI-powered assistant designed to deliver contextual interactions through Large Language Model (LLM) integration. The application currently focuses on backend development, incorporating AI inference, conversation management, authentication, streaming responses, and document-based question answering.
 
-Argus uses an existing Large Language Model through the Groq API to generate intelligent responses. The backend is being developed using Python and FastAPI, with a React-based frontend and PostgreSQL database planned.
-
-The long-term goal is to develop a capable AI assistant with conversational memory, document intelligence, secure user authentication and a user-friendly interface.
+The system integrates OpenAI's GPT-OSS 120B model through the Groq inference API and uses a modular FastAPI architecture to manage application services and API endpoints.
 
 ## Technology Stack
 
-| Component | Technology |
+| Category | Technologies |
 |---|---|
-| Backend | Python, FastAPI |
-| AI Model | OpenAI GPT-OSS 120B |
-| AI Inference | Groq API |
-| Authentication | JWT |
-| Password Security | Bcrypt |
+| Programming Language | Python 3.12 |
+| Backend Framework | FastAPI |
+| LLM | OpenAI GPT-OSS 120B |
+| LLM Inference Provider | Groq API |
+| API Documentation | Swagger UI / OpenAPI |
+| Authentication | JWT (JSON Web Tokens) |
+| Password Hashing | Bcrypt |
+| Token Management | Access Tokens and Refresh Tokens |
 | Document Processing | PyPDF, python-docx, openpyxl, python-pptx |
-| Semantic Search | Sentence Transformers |
-| OCR | Tesseract |
-| Database | PostgreSQL (planned) |
-| Frontend | React (planned) |
+| Semantic Retrieval | Sentence Transformers |
+| Embedding Model | all-MiniLM-L6-v2 |
+| Similarity Computation | Cosine Similarity |
+| Optical Character Recognition | Tesseract OCR |
+| Version Control | Git and GitHub |
 
-## Features
+## Implemented Features
 
-### Implemented
-- AI-powered conversational responses.
-- Integration with GPT-OSS 120B through Groq.
-- JWT-based user authentication.
-- Access and refresh token handling.
-- User-specific conversation management.
-- Conversation history and contextual responses.
-- Streaming AI response endpoints.
-- Document upload and text extraction.
-- Document-based question answering using semantic search.
+### 1. LLM Integration
+- Integration of OpenAI GPT-OSS 120B through Groq's inference API.
+- Centralized LLM service for model interaction.
+- Context-aware prompt construction.
+- Conversation history support during response generation.
+- Configurable generation parameters.
+
+### 2. Streaming Response Generation
+- Implemented token/chunk-based response streaming.
+- Streaming support through FastAPI's `StreamingResponse`.
+- Separate endpoints for standard and streaming AI responses.
+- Newline-delimited JSON (NDJSON) streaming for conversational responses.
+
+### 3. Authentication and Session Management
+- User registration and login.
+- Secure password hashing using Bcrypt.
+- JWT-based authentication.
+- Access token and refresh token generation.
+- Refresh token rotation and reuse detection.
+- Session validation and inactivity-based expiration.
+- Protected API endpoints using FastAPI dependencies.
+
+### 4. Conversation Management
+- Creation and management of individual conversations.
+- Conversation ownership validation.
+- Message storage with user and assistant roles.
+- Contextual response generation using previous messages.
+- Automatic conversation title generation.
+- Conversation retrieval, renaming and deletion.
+- Streaming responses within individual conversations.
+
+### 5. Document Processing and Intelligence
+- Multi-format document upload and text extraction.
+- Supported formats: PDF, TXT, DOCX, XLSX, CSV, PPTX, PNG, JPG and JPEG.
+- OCR-based text extraction from supported image formats using Tesseract.
+- Local storage of uploaded original documents.
+- Semantic document retrieval using Sentence Transformers.
+- Text chunking with overlapping segments.
+- Cosine-similarity-based retrieval of relevant document chunks.
+- Retrieval-Augmented Generation (RAG) for document-based question answering.
 - User-specific document access and management.
-- Local document file storage.
 
-### Planned
-- PostgreSQL database integration.
-- React-based interactive frontend.
-- Persistent conversation and document storage.
-- Improved long-term conversational memory.
-- Enhanced document retrieval and processing.
-- Complete frontend and backend integration.
-- Deployment and production optimization.
+## Backend Architecture
 
-## Project Structure
+The backend follows a modular, service-oriented structure that separates API routing, request validation, business logic, authentication and AI processing.
 
 ```text
-New_project/
+backend/
 │
-├── backend/
-│   ├── config/
-│   ├── routes/
-│   ├── schemas/
-│   ├── services/
-│   ├── utils/
-│   ├── dependencies/
-│   └── storage/
+├── config/
+│   └── settings.py
 │
-├── main.py
-├── requirements.txt
-├── .env
-├── .gitignore
-└── README.md
+├── routes/
+│   ├── chat.py
+│   ├── health.py
+│   ├── conversations.py
+│   ├── messages.py
+│   ├── auth.py
+│   └── documents.py
+│
+├── schemas/
+│   ├── chat.py
+│   ├── conversation.py
+│   └── auth.py
+│
+├── services/
+│   ├── llm_service.py
+│   ├── conversation_service.py
+│   ├── auth_service.py
+│   ├── session_service.py
+│   ├── document_service.py
+│   ├── document_qa_service.py
+│   └── embedding_service.py
+│
+├── utils/
+│   ├── security.py
+│   └── token.py
+│
+├── dependencies/
+│   └── auth.py
+│
+└── storage/
+    └── documents/
 ```
 
-## Getting Started
+## API Documentation
 
-### 1. Clone the repository
+The backend exposes RESTful API endpoints through FastAPI.
 
-```bash
-git clone https://github.com/prajeetgodse-stack/Argus.AI-Agent.git
-cd Argus.AI-Agent
-```
+Interactive API documentation is available through Swagger UI:
 
-### 2. Create a virtual environment
+`http://127.0.0.1:8000/docs`
 
-Python 3.12 is recommended.
+Implemented API modules include:
+- Authentication
+- Chat
+- Conversations
+- Messages
+- Document Management
+- Health Check
 
-```bash
-py -3.12 -m venv .venv
-```
+## Current Development Status
 
-Activate it on Windows:
+Argus is actively under development. The current implementation focuses on backend services, LLM integration, authentication, conversational workflows, streaming and document intelligence.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+**Note:** User accounts, sessions, conversation records and document metadata are currently maintained in application memory. PostgreSQL persistence and frontend integration have not yet been implemented.
 
-### 3. Install dependencies
+## Project Repository
 
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-### 4. Configure environment variables
-
-Create a `.env` file in the project root:
-
-```env
-GROQ_API_KEY=your_groq_api_key
-SECRET_KEY=your_secret_key
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-REFRESH_TOKEN_EXPIRE_DAYS=7
-```
-
-Never commit your `.env` file or expose your API keys.
-
-### 5. Run the application
-
-```bash
-python -m uvicorn main:app
-```
-
-### 6. Open API documentation
-
-Visit:
-
-http://127.0.0.1:8000/docs
-
-## Development Status
-
-Argus is actively under development. Backend functionality is being implemented first, followed by database integration, frontend development, testing and deployment.
-
-## Vision
-
-The vision behind Argus is to create a versatile AI assistant that can understand context, interact naturally, work with user-provided documents and provide intelligent assistance through a complete application.
-
----
-
-**Project:** Argus — AI Agent  
-**Repository:** [Argus.AI-Agent](https://github.com/prajeetgodse-stack/Argus.AI-Agent)
+[Argus.AI-Agent — GitHub](https://github.com/prajeetgodse-stack/Argus.AI-Agent)
