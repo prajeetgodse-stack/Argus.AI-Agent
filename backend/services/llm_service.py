@@ -13,28 +13,50 @@ client = Groq(
 
 MODEL_NAME = "openai/gpt-oss-120b"
 
+# Maximum number of recent messages sent to the LLM
+MAX_HISTORY_MESSAGES = 10
+
 
 # Prepare messages for the AI model
-def prepare_messages(message: str, history: list = None):
+def prepare_messages(
+    message: str,
+    history: list = None,
+    summary: str = ""
+):
 
     if not message or not message.strip():
         raise ValueError("Message cannot be empty.")
 
+    system_prompt = (
+        "You are Argus, a helpful, intelligent "
+        "and professional AI assistant. "
+        "Use the conversation history and summary "
+        "to provide relevant and contextual answers."
+    )
+
+    # Include older conversation summary
+    if summary:
+        system_prompt += (
+            "\n\nOlder Conversation Summary:\n"
+            + summary
+            + "\n\nUse this summary as background context. "
+            "The latest conversation messages take priority "
+            "when there is conflicting information."
+        )
+
     messages = [
         {
             "role": "system",
-            "content": (
-                "You are Argus, a helpful, intelligent "
-                "and professional AI assistant. "
-                "Use the conversation history to provide "
-                "relevant and contextual answers."
-            )
+            "content": system_prompt
         }
     ]
 
+    # Include only the latest 10 previous messages
     if history:
-        messages.extend(history)
+        recent_history = history[-MAX_HISTORY_MESSAGES:]
+        messages.extend(recent_history)
 
+    # Add the current user message
     messages.append({
         "role": "user",
         "content": message
@@ -44,9 +66,17 @@ def prepare_messages(message: str, history: list = None):
 
 
 # Generate normal AI response
-def generate_response(message: str, history: list = None) -> str:
+def generate_response(
+    message: str,
+    history: list = None,
+    summary: str = ""
+) -> str:
 
-    messages = prepare_messages(message, history)
+    messages = prepare_messages(
+        message,
+        history,
+        summary
+    )
 
     try:
         response = client.chat.completions.create(
@@ -77,9 +107,17 @@ def generate_response(message: str, history: list = None) -> str:
 
 
 # Generate streaming AI response
-def generate_response_stream(message: str, history: list = None):
+def generate_response_stream(
+    message: str,
+    history: list = None,
+    summary: str = ""
+):
 
-    messages = prepare_messages(message, history)
+    messages = prepare_messages(
+        message,
+        history,
+        summary
+    )
 
     try:
         stream = client.chat.completions.create(

@@ -7,12 +7,10 @@ from datetime import datetime, timezone
 conversations = {}
 
 
-# Get current UTC timestamp
 def get_current_time():
     return datetime.now(timezone.utc).isoformat()
 
 
-# Generate a conversation title
 def generate_conversation_title(first_message: str):
     title = first_message.strip()
 
@@ -22,7 +20,6 @@ def generate_conversation_title(first_message: str):
     return title
 
 
-# Create a new conversation
 def create_conversation(user_id: str, title: str = "New Chat"):
     conversation_id = str(uuid4())
 
@@ -30,6 +27,8 @@ def create_conversation(user_id: str, title: str = "New Chat"):
         "id": conversation_id,
         "user_id": user_id,
         "title": title,
+        "summary": "",
+        "summarized_message_count": 0,
         "messages": [],
         "created_at": get_current_time(),
         "updated_at": get_current_time()
@@ -40,7 +39,6 @@ def create_conversation(user_id: str, title: str = "New Chat"):
     return conversation
 
 
-# Get all conversations belonging to a user
 def get_all_conversations(user_id: str):
     return [
         conversation
@@ -49,7 +47,6 @@ def get_all_conversations(user_id: str):
     ]
 
 
-# Get a particular conversation belonging to a user
 def get_conversation(conversation_id: str, user_id: str):
     conversation = conversations.get(conversation_id)
 
@@ -62,7 +59,6 @@ def get_conversation(conversation_id: str, user_id: str):
     return conversation
 
 
-# Add a message to a user's conversation
 def add_message(
     conversation_id: str,
     user_id: str,
@@ -87,7 +83,6 @@ def add_message(
     return message
 
 
-# Rename a user's conversation
 def rename_conversation(
     conversation_id: str,
     user_id: str,
@@ -104,7 +99,6 @@ def rename_conversation(
     return conversation
 
 
-# Delete a user's conversation
 def delete_conversation(conversation_id: str, user_id: str):
     conversation = get_conversation(conversation_id, user_id)
 

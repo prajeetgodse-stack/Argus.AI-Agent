@@ -18,6 +18,11 @@ from backend.services.llm_service import (
     generate_response_stream
 )
 
+from backend.services.summary_service import (
+    update_conversation_summary,
+    MAX_HISTORY_MESSAGES
+)
+
 
 router = APIRouter(
     prefix="/conversations",
@@ -31,6 +36,25 @@ class MessageRequest(BaseModel):
         min_length=1,
         max_length=10000
     )
+
+
+def prepare_conversation_context(conversation):
+    """
+    Prepare the conversation summary and recent messages
+    for the LLM.
+    """
+
+    history = [
+        {
+            "role": msg["role"],
+            "content": msg["content"]
+        }
+        for msg in conversation["messages"][-MAX_HISTORY_MESSAGES:]
+    ]
+
+    summary = conversation.get("summary", "")
+
+    return history, summary
 
 
 @router.post("/{conversation_id}/messages")
@@ -61,13 +85,9 @@ def send_message(
     try:
         is_first_message = len(conversation["messages"]) == 0
 
-        history = [
-            {
-                "role": msg["role"],
-                "content": msg["content"]
-            }
-            for msg in conversation["messages"]
-        ]
+        history, summary = prepare_conversation_context(
+            conversation
+        )
 
         add_message(
             conversation_id,
@@ -87,7 +107,8 @@ def send_message(
 
         ai_reply = generate_response(
             user_message,
-            history
+            history,
+            summary=summary
         )
 
         ai_message = add_message(
@@ -96,6 +117,9 @@ def send_message(
             "assistant",
             ai_reply
         )
+
+        # Update summary after saving the assistant response
+        update_conversation_summary(conversation)
 
         return {
             "agent": "Argus",
@@ -138,13 +162,9 @@ def stream_message(
             detail="Message cannot be empty."
         )
 
-    history = [
-        {
-            "role": msg["role"],
-            "content": msg["content"]
-        }
-        for msg in conversation["messages"]
-    ]
+    history, summary = prepare_conversation_context(
+        conversation
+    )
 
     is_first_message = len(conversation["messages"]) == 0
 
@@ -170,7 +190,8 @@ def stream_message(
         try:
             for chunk in generate_response_stream(
                 user_message,
-                history
+                history,
+                summary=summary
             ):
                 full_response += chunk
 
@@ -185,6 +206,8 @@ def stream_message(
                 "assistant",
                 full_response
             )
+
+            update_conversation_summary(conversation)
 
             yield json.dumps({
                 "type": "complete",
