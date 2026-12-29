@@ -4,7 +4,11 @@ import json
 from groq import Groq
 
 from backend.config.settings import GROQ_API_KEY
-from backend.services.web_search_service import search_web
+
+from backend.tools.tool_registry import (
+    get_tool_definitions,
+    execute_registered_tool
+)
 
 
 # Initialize Groq client
@@ -18,32 +22,6 @@ MODEL_NAME = "openai/gpt-oss-120b"
 
 MAX_HISTORY_MESSAGES = 10
 MAX_TOOL_CALLS = 3
-
-
-# Define tools available to Argus
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "search_web",
-            "description": (
-                "Search the internet for current information, "
-                "recent news, events, updates, and information "
-                "that requires online research."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "The search query."
-                    }
-                },
-                "required": ["query"]
-            }
-        }
-    }
-]
 
 
 # Prepare messages for the AI model
@@ -61,8 +39,9 @@ def prepare_messages(
         "professional AI assistant. "
         "Use conversation history and summaries to "
         "provide relevant contextual answers. "
-        "When current or recent information is needed, "
-        "use the available web search tool. "
+        "Use available tools only when they are genuinely "
+        "needed to answer the user's request. "
+        "For current or recent information, use web search. "
         "When using web search results, provide relevant "
         "source URLs in your answer. "
         "Never invent search results or sources."
@@ -94,25 +73,7 @@ def prepare_messages(
     return messages
 
 
-# Execute a requested tool
-def execute_tool(tool_name: str, arguments: dict):
-
-    if tool_name == "search_web":
-
-        query = arguments.get("query")
-
-        if not query or not query.strip():
-            raise ValueError("Search query cannot be empty.")
-
-        return search_web(
-            query=query,
-            max_results=5
-        )
-
-    raise ValueError("Unknown tool requested by Argus.")
-
-
-# Generate AI response with tool calling
+# Generate AI response with centralised tool management
 def generate_response(
     message: str,
     history: list = None,
@@ -125,13 +86,15 @@ def generate_response(
         summary
     )
 
+    tools = get_tool_definitions()
+
     try:
         for _ in range(MAX_TOOL_CALLS + 1):
 
             response = client.chat.completions.create(
                 model=MODEL_NAME,
                 messages=messages,
-                tools=TOOLS,
+                tools=tools,
                 tool_choice="auto",
                 temperature=0.7,
                 max_tokens=1024
@@ -144,7 +107,7 @@ def generate_response(
 
             assistant_message = response.choices[0].message
 
-            # No tool requested: return the final answer
+            # Return final answer if no tool is requested
             if not assistant_message.tool_calls:
 
                 answer = assistant_message.content
@@ -156,12 +119,12 @@ def generate_response(
 
                 return answer.strip()
 
-            # Add the model's tool-call request
+            # Store the assistant's tool-call request
             messages.append(
                 assistant_message.model_dump(exclude_none=True)
             )
 
-            # Execute requested tools
+            # Execute requested tools through the registry
             for tool_call in assistant_message.tool_calls:
 
                 tool_name = tool_call.function.name
@@ -170,7 +133,7 @@ def generate_response(
                     tool_call.function.arguments
                 )
 
-                tool_result = execute_tool(
+                tool_result = execute_registered_tool(
                     tool_name,
                     arguments
                 )
@@ -193,7 +156,7 @@ def generate_response(
         ) from e
 
 
-# Generate streaming AI response with tool calling
+# Generate streaming AI response with centralised tool management
 def generate_response_stream(
     message: str,
     history: list = None,
@@ -206,13 +169,15 @@ def generate_response_stream(
         summary
     )
 
+    tools = get_tool_definitions()
+
     try:
         for _ in range(MAX_TOOL_CALLS + 1):
 
             stream = client.chat.completions.create(
                 model=MODEL_NAME,
                 messages=messages,
-                tools=TOOLS,
+                tools=tools,
                 tool_choice="auto",
                 temperature=0.7,
                 max_tokens=1024,
@@ -272,24 +237,24 @@ def generate_response_stream(
                                     tool_delta.function.arguments
                                 )
 
-            # No tool requested: response is complete
+            # Finish if no tool was requested
             if not has_tool_calls:
                 return
 
-            # Sort tool calls by original index
+            # Sort tool calls by their original index
             completed_tool_calls = [
                 tool_calls[index]
                 for index in sorted(tool_calls)
             ]
 
-            # Add assistant tool-call message
+            # Add assistant tool-call request
             messages.append({
                 "role": "assistant",
                 "content": None,
                 "tool_calls": completed_tool_calls
             })
 
-            # Execute requested tools
+            # Execute tools through the central registry
             for tool_call in completed_tool_calls:
 
                 tool_name = tool_call["function"]["name"]
@@ -298,7 +263,7 @@ def generate_response_stream(
                     tool_call["function"]["arguments"]
                 )
 
-                tool_result = execute_tool(
+                tool_result = execute_registered_tool(
                     tool_name,
                     arguments
                 )
