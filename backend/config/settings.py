@@ -19,6 +19,10 @@ APP_VERSION = "1.0.0"
 
 # Groq configuration
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
+
+if not TAVILY_API_KEY:
+    raise ValueError("TAVILY_API_KEY is missing from the .env file")
 
 if not GROQ_API_KEY:
     raise ValueError(
