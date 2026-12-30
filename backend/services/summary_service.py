@@ -1,4 +1,9 @@
 
+from sqlalchemy.orm import Session as DBSession
+
+from backend.models.conversation import Conversation
+from backend.models.message import Message
+
 from backend.services.llm_service import generate_response
 
 
@@ -51,15 +56,30 @@ Generate the updated summary:
     return summary.strip()
 
 
-def update_conversation_summary(conversation: dict):
+# Update and persist conversation summary
+def update_conversation_summary(
+    conversation_id: str,
+    user_id: str,
+    db: DBSession
+):
 
-    messages = conversation["messages"]
+    conversation = db.query(Conversation).filter(
+        Conversation.id == conversation_id,
+        Conversation.user_id == user_id
+    ).first()
 
-    previous_summary = conversation.get("summary", "")
+    if conversation is None:
+        return None
 
-    summarized_count = conversation.get(
-        "summarized_message_count", 0
-    )
+    messages = db.query(Message).filter(
+        Message.conversation_id == conversation.id
+    ).order_by(
+        Message.created_at.asc()
+    ).all()
+
+    previous_summary = conversation.summary or ""
+
+    summarized_count = conversation.summarized_message_count or 0
 
     # Keep the latest 10 messages outside the summary
     eligible_count = max(
@@ -76,17 +96,27 @@ def update_conversation_summary(conversation: dict):
         summarized_count:eligible_count
     ]
 
+    older_messages_data = [
+        {
+            "role": message.role,
+            "content": message.content
+        }
+        for message in older_messages
+    ]
+
     # Generate updated summary
     updated_summary = generate_conversation_summary(
         previous_summary,
-        older_messages
+        older_messages_data
     )
 
     if not updated_summary:
         return previous_summary
 
-    # Save updated summary and processing count
-    conversation["summary"] = updated_summary
-    conversation["summarized_message_count"] = eligible_count
+    # Save updated summary in PostgreSQL
+    conversation.summary = updated_summary
+    conversation.summarized_message_count = eligible_count
+
+    db.commit()
 
     return updated_summary

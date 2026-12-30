@@ -10,7 +10,9 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
+from backend.database.connection import get_db
 from backend.dependencies.auth import get_current_user
 
 from backend.services.document_service import (
@@ -32,6 +34,7 @@ router = APIRouter(
     tags=["Documents"]
 )
 
+
 # Maximum upload size: 50 MB
 MAX_FILE_SIZE = 50 * 1024 * 1024
 
@@ -48,7 +51,8 @@ class DocumentQuestionRequest(BaseModel):
 @router.post("/upload")
 async def upload_document(
     file: UploadFile = File(...),
-    current_user: str = Depends(get_current_user)
+    current_user: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
     try:
         filename = file.filename or ""
@@ -83,7 +87,8 @@ async def upload_document(
             filename,
             extracted_text,
             current_user,
-            file_content
+            file_content,
+            db
         )
 
         return {
@@ -99,6 +104,8 @@ async def upload_document(
         raise
 
     except Exception as e:
+        db.rollback()
+
         raise HTTPException(
             status_code=400,
             detail=f"Document processing failed: {str(e)}"
@@ -111,9 +118,14 @@ async def upload_document(
 # List documents belonging to the logged-in user
 @router.get("/")
 def list_documents(
-    current_user: str = Depends(get_current_user)
+    current_user: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
-    all_documents = get_all_documents(current_user)
+
+    all_documents = get_all_documents(
+        current_user,
+        db
+    )
 
     return {
         "total_documents": len(all_documents),
@@ -122,7 +134,7 @@ def list_documents(
                 "document_id": doc["id"],
                 "filename": doc["filename"],
                 "file_size_bytes": doc["file_size_bytes"],
-                "characters_extracted": len(doc["content"])
+                "characters_extracted": doc["characters_extracted"]
             }
             for doc in all_documents
         ]
@@ -133,11 +145,14 @@ def list_documents(
 @router.get("/{document_id}")
 def retrieve_document(
     document_id: str,
-    current_user: str = Depends(get_current_user)
+    current_user: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
+
     document = get_document(
         document_id,
-        current_user
+        current_user,
+        db
     )
 
     if document is None:
@@ -150,7 +165,7 @@ def retrieve_document(
         "document_id": document["id"],
         "filename": document["filename"],
         "content": document["content"],
-        "characters_extracted": len(document["content"])
+        "characters_extracted": document["characters_extracted"]
     }
 
 
@@ -158,11 +173,14 @@ def retrieve_document(
 @router.get("/{document_id}/download")
 def download_document(
     document_id: str,
-    current_user: str = Depends(get_current_user)
+    current_user: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
+
     document = get_document(
         document_id,
-        current_user
+        current_user,
+        db
     )
 
     if document is None:
@@ -191,8 +209,10 @@ def download_document(
 def ask_document_question(
     document_id: str,
     request: DocumentQuestionRequest,
-    current_user: str = Depends(get_current_user)
+    current_user: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
+
     try:
         question = request.question.strip()
 
@@ -205,7 +225,8 @@ def ask_document_question(
         return answer_document_question(
             document_id,
             question,
-            current_user
+            current_user,
+            db
         )
 
     except HTTPException:
@@ -228,11 +249,14 @@ def ask_document_question(
 @router.delete("/{document_id}")
 def remove_document(
     document_id: str,
-    current_user: str = Depends(get_current_user)
+    current_user: str = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
+
     deleted = delete_document(
         document_id,
-        current_user
+        current_user,
+        db
     )
 
     if not deleted:

@@ -1,101 +1,178 @@
 
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.exc import IntegrityError
 
 from backend.config.settings import REFRESH_TOKEN_EXPIRE_DAYS
 
-
-# Temporary in-memory session storage
-sessions = {}
+from backend.models.session import Session
+from backend.models.used_refresh_token import UsedRefreshToken
 
 
 # Create a new user session
-def create_session(user_id: str):
+def create_session(user_id: str, db: DBSession):
 
-    session_id = str(uuid4())
     now = datetime.now(timezone.utc)
 
-    session = {
-        "session_id": session_id,
-        "user_id": user_id,
-        "created_at": now,
-        "last_activity": now,
-        "revoked": False,
-        "used_refresh_tokens": set()
+    session = Session(
+        id=uuid4(),
+        user_id=UUID(user_id),
+        created_at=now,
+        last_activity=now,
+        expires_at=now + timedelta(
+            days=REFRESH_TOKEN_EXPIRE_DAYS
+        ),
+        is_active=True
+    )
+
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+
+    return {
+        "session_id": str(session.id),
+        "user_id": str(session.user_id)
     }
-
-    sessions[session_id] = session
-
-    return session
 
 
 # Retrieve a session
-def get_session(session_id: str):
+def get_session(session_id: str, db: DBSession):
 
-    return sessions.get(session_id)
+    try:
+        session_uuid = UUID(str(session_id))
+    except (ValueError, TypeError):
+        return None
+
+    session = db.query(Session).filter(
+        Session.id == session_uuid
+    ).first()
+
+    if session is None:
+        return None
+
+    return {
+        "session_id": str(session.id),
+        "user_id": str(session.user_id),
+        "created_at": session.created_at,
+        "last_activity": session.last_activity,
+        "revoked": not session.is_active
+    }
 
 
 # Check whether a session is active
-def is_session_active(session_id: str):
+def is_session_active(session_id: str, db: DBSession):
 
-    session = get_session(session_id)
+    try:
+        session_uuid = UUID(str(session_id))
+    except (ValueError, TypeError):
+        return False
 
-    if session is None or session["revoked"]:
+    session = db.query(Session).filter(
+        Session.id == session_uuid
+    ).first()
+
+    if session is None or not session.is_active:
         return False
 
     now = datetime.now(timezone.utc)
 
-    inactivity_limit = timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
-
-    if now - session["last_activity"] >= inactivity_limit:
-        session["revoked"] = True
+    if (
+        now >= session.expires_at
+        or now - session.last_activity >= timedelta(
+            days=REFRESH_TOKEN_EXPIRE_DAYS
+        )
+    ):
+        session.is_active = False
+        db.commit()
         return False
 
     return True
 
 
-# Update last activity
-def update_session_activity(session_id: str):
+# Update session activity and sliding expiry
+def update_session_activity(session_id: str, db: DBSession):
 
-    session = get_session(session_id)
-
-    if session is None or not is_session_active(session_id):
+    if not is_session_active(session_id, db):
         return False
 
-    session["last_activity"] = datetime.now(timezone.utc)
+    session = db.query(Session).filter(
+        Session.id == UUID(str(session_id))
+    ).first()
+
+    now = datetime.now(timezone.utc)
+
+    session.last_activity = now
+    session.expires_at = now + timedelta(
+        days=REFRESH_TOKEN_EXPIRE_DAYS
+    )
+
+    db.commit()
 
     return True
 
 
 # Check and record refresh token usage
-def use_refresh_token(session_id: str, token_id: str):
+def use_refresh_token(
+    session_id: str,
+    token_id: str,
+    db: DBSession
+):
 
-    session = get_session(session_id)
-
-    if session is None or not is_session_active(session_id):
+    try:
+        session_uuid = UUID(str(session_id))
+    except (ValueError, TypeError):
         return False
 
-    if token_id in session["used_refresh_tokens"]:
-        session["revoked"] = True
+    if not is_session_active(session_uuid, db):
         return False
 
-    session["used_refresh_tokens"].add(token_id)
+    token_record = UsedRefreshToken(
+        id=uuid4(),
+        session_id=session_uuid,
+        token_id=token_id
+    )
 
-    update_session_activity(session_id)
+    try:
+        db.add(token_record)
+        db.commit()
+
+    except IntegrityError:
+        db.rollback()
+
+        # A previously used refresh token was presented again.
+        session = db.query(Session).filter(
+            Session.id == session_uuid
+        ).first()
+
+        if session:
+            session.is_active = False
+            db.commit()
+
+        return False
+
+    update_session_activity(session_uuid, db)
 
     return True
 
 
 # Revoke a session (logout)
-def revoke_session(session_id: str):
+def revoke_session(session_id: str, db: DBSession):
 
-    session = get_session(session_id)
+    try:
+        session_uuid = UUID(str(session_id))
+    except (ValueError, TypeError):
+        return False
+
+    session = db.query(Session).filter(
+        Session.id == session_uuid
+    ).first()
 
     if session is None:
         return False
 
-    session["revoked"] = True
+    session.is_active = False
+    db.commit()
 
     return True

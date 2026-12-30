@@ -1,8 +1,13 @@
 
+from uuid import UUID
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
 
+from backend.database.connection import get_db
 from backend.utils.token import verify_access_token
+
 from backend.services.session_service import (
     get_session,
     is_session_active,
@@ -15,7 +20,8 @@ security = HTTPBearer()
 
 # Authenticate the current user
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
 
     token = credentials.credentials
@@ -29,26 +35,32 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-    user_id = payload["sub"]
-    session_id = payload["sid"]
+    try:
+        user_id = UUID(payload["sub"])
+        session_id = UUID(payload["sid"])
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token."
+        )
 
-    # Retrieve the user's session
-    session = get_session(session_id)
+    session = get_session(session_id, db)
 
-    if session is None or session["user_id"] != user_id:
+    if (
+        session is None
+        or session["user_id"] != str(user_id)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication session."
         )
 
-    # Check whether the session is active
-    if not is_session_active(session_id):
+    if not is_session_active(session_id, db):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session expired due to inactivity. Please log in again."
         )
 
-    # Update last activity
-    update_session_activity(session_id)
+    update_session_activity(session_id, db)
 
-    return user_id
+    return str(user_id)

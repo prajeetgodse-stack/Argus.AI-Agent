@@ -1,4 +1,6 @@
 
+from sqlalchemy.orm import Session as DBSession
+
 from backend.services.document_service import get_document
 from backend.services.llm_service import generate_response
 from backend.services.embedding_service import find_similar_chunks
@@ -23,10 +25,16 @@ def split_into_chunks(
 def answer_document_question(
     document_id: str,
     question: str,
-    user_id: str
+    user_id: str,
+    db: DBSession
 ):
+
     # Retrieve only the document owned by the logged-in user
-    document = get_document(document_id, user_id)
+    document = get_document(
+        document_id,
+        user_id,
+        db
+    )
 
     if document is None:
         raise ValueError("Document not found.")

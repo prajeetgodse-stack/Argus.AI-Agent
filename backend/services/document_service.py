@@ -1,7 +1,9 @@
 
 from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 from pathlib import Path
+
+from sqlalchemy.orm import Session as DBSession
 
 from pypdf import PdfReader
 from docx import Document
@@ -9,6 +11,9 @@ from openpyxl import load_workbook
 from pptx import Presentation
 from PIL import Image
 import pytesseract
+
+from backend.models.document import Document as DocumentModel
+from backend.models.document_chunk import DocumentChunk
 
 
 # Local document storage directory
@@ -19,10 +24,6 @@ STORAGE_DIR = (
 )
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-
-
-# Temporary in-memory document metadata and extracted text
-documents = {}
 
 
 # Supported file formats
@@ -51,6 +52,7 @@ def extract_document_text(file_content: bytes, filename: str) -> str:
 
     if extension == ".pdf":
         reader = PdfReader(BytesIO(file_content))
+
         text = "\n".join(
             page.extract_text() or ""
             for page in reader.pages
@@ -90,6 +92,7 @@ def extract_document_text(file_content: bytes, filename: str) -> str:
                     str(value) if value is not None else ""
                     for value in row
                 ]
+
                 extracted_data.append(" | ".join(values))
 
         text = "\n".join(extracted_data)
@@ -107,6 +110,7 @@ def extract_document_text(file_content: bytes, filename: str) -> str:
             extracted_slides.append(f"Slide {slide_number}")
 
             for shape in slide.shapes:
+
                 if shape.has_text_frame:
                     extracted_slides.append(shape.text)
 
@@ -130,72 +134,214 @@ def extract_document_text(file_content: bytes, filename: str) -> str:
     return text
 
 
-# Store original file and extracted text
+# Split extracted text into overlapping chunks
+def split_document_into_chunks(
+    text: str,
+    chunk_size: int = 1200,
+    overlap: int = 200
+):
+
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("Overlap must be smaller than chunk size.")
+
+    chunks = []
+    start = 0
+    step = chunk_size - overlap
+
+    while start < len(text):
+        end = start + chunk_size
+        chunks.append(text[start:end])
+        start += step
+
+    return chunks
+
+
+# Store original file, metadata and extracted text chunks
 def save_document(
     filename: str,
     content: str,
     user_id: str,
-    file_content: bytes
+    file_content: bytes,
+    db: DBSession
 ):
 
-    document_id = str(uuid4())
+    document_id = uuid4()
 
-    # Generate a safe, unique filename
     extension = Path(filename).suffix.lower()
     stored_filename = f"{document_id}{extension}"
     file_path = STORAGE_DIR / stored_filename
 
-    # Save original uploaded file
-    file_path.write_bytes(file_content)
+    chunks = split_document_into_chunks(content)
 
-    document = {
-        "id": document_id,
-        "filename": Path(filename).name,
+    document = DocumentModel(
+        id=document_id,
+        user_id=UUID(str(user_id)),
+        filename=Path(filename).name,
+        file_path=str(file_path),
+        file_type=extension,
+        file_size_bytes=len(file_content),
+        characters_extracted=len(content)
+    )
+
+    try:
+        # Save original uploaded file
+        file_path.write_bytes(file_content)
+
+        # Save document metadata
+        db.add(document)
+
+        # Save extracted text chunks
+        for index, chunk_content in enumerate(chunks):
+
+            chunk = DocumentChunk(
+                id=uuid4(),
+                document_id=document_id,
+                chunk_index=index,
+                chunk_content=chunk_content
+            )
+
+            db.add(chunk)
+
+        db.commit()
+        db.refresh(document)
+
+    except Exception:
+        db.rollback()
+
+        if file_path.exists():
+            file_path.unlink()
+
+        raise
+
+    return {
+        "id": str(document.id),
+        "filename": document.filename,
         "content": content,
-        "user_id": user_id,
-        "storage_path": str(file_path),
-        "file_size_bytes": len(file_content)
+        "user_id": str(document.user_id),
+        "storage_path": document.file_path,
+        "file_size_bytes": document.file_size_bytes,
+        "characters_extracted": document.characters_extracted
     }
-
-    documents[document_id] = document
-
-    return document
 
 
 # Retrieve a document only if the requesting user owns it
-def get_document(document_id: str, user_id: str):
+def get_document(
+    document_id: str,
+    user_id: str,
+    db: DBSession
+):
 
-    document = documents.get(document_id)
+    try:
+        document_uuid = UUID(str(document_id))
+        user_uuid = UUID(str(user_id))
 
-    if document is None or document["user_id"] != user_id:
+    except (ValueError, TypeError):
         return None
 
-    return document
+    document = db.query(DocumentModel).filter(
+        DocumentModel.id == document_uuid,
+        DocumentModel.user_id == user_uuid
+    ).first()
+
+    if document is None:
+        return None
+
+    chunks = db.query(DocumentChunk).filter(
+        DocumentChunk.document_id == document_uuid
+    ).order_by(
+        DocumentChunk.chunk_index.asc()
+    ).all()
+
+    # Reconstruct original text without duplicated overlap
+    content = ""
+
+    for index, chunk in enumerate(chunks):
+
+        if index == 0:
+            content = chunk.chunk_content
+
+        else:
+            content += chunk.chunk_content[200:]
+
+    return {
+        "id": str(document.id),
+        "filename": document.filename,
+        "content": content,
+        "user_id": str(document.user_id),
+        "storage_path": document.file_path,
+        "file_size_bytes": document.file_size_bytes,
+        "characters_extracted": document.characters_extracted
+    }
 
 
 # Retrieve documents belonging to a particular user
-def get_all_documents(user_id: str):
+def get_all_documents(
+    user_id: str,
+    db: DBSession
+):
+
+    try:
+        user_uuid = UUID(str(user_id))
+
+    except (ValueError, TypeError):
+        return []
+
+    documents = db.query(DocumentModel).filter(
+        DocumentModel.user_id == user_uuid
+    ).order_by(
+        DocumentModel.created_at.desc()
+    ).all()
 
     return [
-        document
-        for document in documents.values()
-        if document["user_id"] == user_id
+        {
+            "id": str(document.id),
+            "filename": document.filename,
+            "file_size_bytes": document.file_size_bytes,
+            "characters_extracted": document.characters_extracted,
+            "storage_path": document.file_path
+        }
+        for document in documents
     ]
 
 
 # Delete a document and its original file
-def delete_document(document_id: str, user_id: str):
+def delete_document(
+    document_id: str,
+    user_id: str,
+    db: DBSession
+):
 
-    document = get_document(document_id, user_id)
+    document = get_document(
+        document_id,
+        user_id,
+        db
+    )
 
     if document is None:
         return False
 
     file_path = Path(document["storage_path"])
 
-    if file_path.exists():
-        file_path.unlink()
+    try:
+        db_document = db.query(DocumentModel).filter(
+            DocumentModel.id == UUID(str(document_id)),
+            DocumentModel.user_id == UUID(str(user_id))
+        ).first()
 
-    del documents[document_id]
+        if db_document is None:
+            return False
 
-    return True
+        # Delete database record.
+        # Associated chunks are deleted through ON DELETE CASCADE.
+        db.delete(db_document)
+        db.commit()
+
+        # Delete original uploaded file
+        if file_path.exists():
+            file_path.unlink()
+
+        return True
+
+    except Exception:
+        db.rollback()
+        raise

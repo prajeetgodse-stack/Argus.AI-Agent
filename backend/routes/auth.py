@@ -1,5 +1,8 @@
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from backend.database.connection import get_db
 
 from backend.schemas.auth import (
     UserRegister,
@@ -26,40 +29,56 @@ router = APIRouter(
 
 # User registration
 @router.post("/register")
-def register(request: UserRegister):
+def register(
+    request: UserRegister,
+    db: Session = Depends(get_db)
+):
 
     return register_user(
         name=request.name,
         email=request.email,
-        password=request.password
+        password=request.password,
+        db=db
     )
 
 
 # User login
 @router.post("/login", response_model=TokenResponse)
-def login(request: UserLogin):
+def login(
+    request: UserLogin,
+    db: Session = Depends(get_db)
+):
 
     return login_user(
         email=request.email,
-        password=request.password
+        password=request.password,
+        db=db
     )
 
 
 # Refresh access and refresh tokens
 @router.post("/refresh", response_model=TokenResponse)
-def refresh_tokens(request: RefreshRequest):
+def refresh_tokens(
+    request: RefreshRequest,
+    db: Session = Depends(get_db)
+):
 
     return refresh_user_tokens(
-        request.refresh_token
+        refresh_token=request.refresh_token,
+        db=db
     )
 
 
 # User logout
 @router.post("/logout")
-def logout(request: RefreshRequest):
+def logout(
+    request: RefreshRequest,
+    db: Session = Depends(get_db)
+):
 
     return logout_user(
-        request.refresh_token
+        refresh_token=request.refresh_token,
+        db=db
     )
 
 
